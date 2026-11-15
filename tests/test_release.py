@@ -11,10 +11,20 @@ import unittest
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
+NATIVE_RPM = (shutil.which('rpmbuild') and shutil.which('rpm') and
+              subprocess.run(['rpm','-q','gettext-tools'],capture_output=True).returncode == 0)
 
 
 class ReleaseTests(unittest.TestCase):
-    @unittest.skipUnless(shutil.which('rpmbuild') and shutil.which('rpm'),'RPM tools are in the CI image')
+    @unittest.skipUnless((ROOT/'.git').exists(),'source archives have no Git index')
+    def test_release_tools_are_versioned(self):
+        result=subprocess.run(['git','ls-files','--error-unmatch',
+                               'tools/ci-check.sh','tools/build-release.py',
+                               'tools/obs-release.py','tools/preview-check.sh'],
+                              cwd=ROOT,capture_output=True,text=True)
+        self.assertEqual(result.returncode,0,'Required tools are untracked and would be missing in a fresh checkout: '+result.stderr)
+
+    @unittest.skipUnless(NATIVE_RPM,'native RPM build dependencies are available in the CI image')
     def test_rpm_spec_builds_only_widget_payload_and_catalogs(self):
         meta=json.loads((ROOT/'package/metadata.json').read_text())['KPlugin']
         config=json.loads((ROOT/'packaging/release.json').read_text())
