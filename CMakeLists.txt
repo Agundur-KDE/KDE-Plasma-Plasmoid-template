@@ -31,6 +31,8 @@ find_package(KF6 ${KF6_MIN_VERSION} REQUIRED COMPONENTS
 )
 
 enable_testing()
+add_test(NAME template-tools COMMAND python3 -m unittest discover -s tests -p test_*.py)
+set_tests_properties(template-tools PROPERTIES WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
 
 add_test(NAME validate-metadata
     COMMAND python3 ${CMAKE_SOURCE_DIR}/scripts/validate-metadata.py

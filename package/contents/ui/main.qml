@@ -1,3 +1,5 @@
+pragma ComponentBehavior: Bound
+
 import QtQuick
 import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
@@ -6,18 +8,18 @@ import org.kde.plasma.core as PlasmaCore
 import org.kde.plasma.plasmoid
 
 PlasmoidItem {
-    // fullRepresentation/compactRepresentation stay INLINE in this file
-    // rather than in separate FullRepresentation.qml/CompactRepresentation.qml
-    // files on purpose: QML ids are scoped to the file/component they're
-    // declared in, so a separate file can't see `id: root` here — any
-    // `root.something` reference inside it fails at runtime with
-    // "root is not defined". Keep everything that needs `root` in this file.
+    // Inline components can see root. Separate QML files are equally valid:
+    // pass state through properties and user actions back through signals.
     id: root
+    // Initial desktop geometry. Panel/desktop containment may override it.
+    width: 360
+    height: 320
 
     // Example custom state — this is the kind of thing that needs `root.`
     // to reach from fullRepresentation below (Plasmoid.* properties don't
     // need it, they're already globally accessible).
-    property int exampleCounter: 0
+    property alias exampleCounter: counter.value
+    CounterState { id: counter }
 
     preferredRepresentation: {
         const edge = Plasmoid.location;
@@ -33,15 +35,19 @@ PlasmoidItem {
     toolTipMainText: Plasmoid.title
 
     fullRepresentation: ColumnLayout {
+        implicitWidth: 360
+        implicitHeight: 320
+        Layout.preferredWidth: implicitWidth
+        Layout.preferredHeight: implicitHeight
         Layout.minimumWidth: 320
         Layout.minimumHeight: 300
         anchors.margins: Kirigami.Units.largeSpacing
         spacing: Kirigami.Units.largeSpacing
 
         PlasmaComponents.Label {
-            text: i18n("FullRepresentation.qml — root.exampleCounter: %1", root.exampleCounter)
+            text: i18n("Counter: %1", root.exampleCounter)
             horizontalAlignment: Text.AlignHCenter
-            font.pixelSize: Kirigami.Theme.defaultFont.pointSize * 2
+            font.pointSize: Kirigami.Theme.defaultFont.pointSize * 2
             Layout.fillWidth: true
             wrapMode: Text.Wrap
         }
@@ -52,14 +58,14 @@ PlasmoidItem {
             text: Plasmoid.configuration.Greeting
             Layout.fillWidth: true
             wrapMode: Text.Wrap
-            font.pixelSize: Kirigami.Theme.defaultFont.pointSize
+            font.pointSize: Kirigami.Theme.defaultFont.pointSize
             opacity: 0.7
         }
 
         PlasmaComponents.Button {
             text: i18n("Increment")
             Layout.alignment: Qt.AlignHCenter
-            onClicked: root.exampleCounter++
+            onClicked: counter.increment()
         }
     }
 
@@ -69,7 +75,7 @@ PlasmoidItem {
             z: 1
             onEntered: (drag) => {
                 if (drag.hasUrls)
-                    expanded = !expanded;
+                    root.expanded = !root.expanded;
             }
         }
 
@@ -77,7 +83,7 @@ PlasmoidItem {
             anchors.fill: parent
             z: 0
             cursorShape: Qt.PointingHandCursor
-            onClicked: expanded = !expanded
+            onClicked: root.expanded = !root.expanded
         }
 
         Kirigami.Icon {

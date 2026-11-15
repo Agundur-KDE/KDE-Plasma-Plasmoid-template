@@ -1,0 +1,117 @@
+name: Build release packages
+
+on:
+  push:
+    tags: ['v*']
+  pull_request:
+    paths: ['tools/**', 'packaging/**', 'tests/test_*.py', 'package/**', 'translate/**', 'LICENSE*', '.github/workflows/release.yml']
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: Existing tag to publish (empty = build test artifacts only)
+        type: string
+        required: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: plasmoid-release
+  cancel-in-progress: false
+
+jobs:
+  packages:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    outputs:
+      tag: ${{ steps.source.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Select exact release source
+        id: source
+        env:
+          INPUT_TAG: ${{ inputs.release_tag }}
+        run: |
+          set -euo pipefail
+          tag="$INPUT_TAG"
+          if [[ "$GITHUB_REF" == refs/tags/* ]]; then tag="$GITHUB_REF_NAME"; fi
+          if [[ -n "$tag" ]]; then
+            [[ "$tag" =~ ^v[0-9]+\.[0-9]+(\.[0-9]+)?$ ]] || exit 1
+            git checkout --detach "$tag"
+          fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          python3 - <<'PY'
+          import json, os
+          config = json.load(open('packaging/release.json'))
+          with open(os.environ['GITHUB_OUTPUT'], 'a') as output:
+              output.write('obs=' + str(bool(config['obs']['project'])).lower() + '\n')
+          PY
+      - name: Install packaging tools and test guards
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends gettext dpkg-dev osc rpm
+          python3 -m unittest discover -s tests -p 'test_*.py'
+      - name: Build standalone and Debian packages
+        env:
+          RELEASE_TAG: ${{ steps.source.outputs.tag }}
+        run: |
+          args=()
+          if [[ -n "$RELEASE_TAG" ]]; then args+=(--tag "$RELEASE_TAG"); fi
+          python3 tools/build-release.py "${args[@]}"
+      - name: Configure OBS credentials for an explicitly configured target
+        if: steps.source.outputs.tag != '' && steps.source.outputs.obs == 'true'
+        env:
+          OBS_USER: ${{ secrets.OBS_USER }}
+          OBS_PASSWORD: ${{ secrets.OBS_PASSWORD }}
+        run: |
+          python3 - <<'PY'
+          import configparser, os
+          from pathlib import Path
+          if not os.environ['OBS_USER'] or not os.environ['OBS_PASSWORD']:
+              raise SystemExit('Configure OBS_USER and OBS_PASSWORD secrets')
+          config = configparser.ConfigParser(interpolation=None)
+          config['general'] = {'apiurl': 'https://api.opensuse.org'}
+          config['https://api.opensuse.org'] = {
+              'user': os.environ['OBS_USER'], 'pass': os.environ['OBS_PASSWORD'],
+              'credentials_mgr_class': 'osc.credentials.PlaintextConfigFileCredentialsManager'}
+          path = Path.home() / '.config/osc/oscrc'
+          path.parent.mkdir(parents=True, exist_ok=True)
+          path.touch(mode=0o600)
+          with path.open('w') as output: config.write(output)
+          PY
+      - name: Obtain verified, signed RPM from OBS
+        if: steps.source.outputs.tag != '' && steps.source.outputs.obs == 'true'
+        env:
+          RELEASE_TAG: ${{ steps.source.outputs.tag }}
+        run: python3 tools/obs-release.py --tag "$RELEASE_TAG" --output dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-packages
+          path: dist/*
+          if-no-files-found: error
+
+  release:
+    needs: packages
+    if: needs.packages.outputs.tag != ''
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-packages
+          path: dist
+      - name: Publish validated artifacts
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ needs.packages.outputs.tag }}
+        run: |
+          set -euo pipefail
+          cd dist
+          find . -maxdepth 1 -type f \( -name '*.plasmoid' -o -name '*.deb' -o -name '*.rpm' \) -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS
+          sha256sum --check SHA256SUMS
+          gh release view "$RELEASE_TAG" >/dev/null 2>&1 || gh release create "$RELEASE_TAG" --verify-tag --title "$RELEASE_TAG" --generate-notes
+          gh release upload "$RELEASE_TAG" ./* --clobber

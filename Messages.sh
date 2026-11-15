@@ -12,6 +12,7 @@ cd "$(dirname "$0")"
 PROJECT_ID="de.agundur.myplasmoid"
 POT="translate/template.pot"
 
+mapfile -d '' -t qml_files < <(find package/contents -name '*.qml' -print0)
 xgettext \
     --language=C \
     --from-code=UTF-8 \
@@ -23,9 +24,9 @@ xgettext \
     --package-name="$PROJECT_ID" \
     --copyright-holder="Agundur" \
     --output="$POT" \
-    $(find package/contents -name '*.qml')
+    "${qml_files[@]}"
 
-for po in translate/*/plasma_applet_${PROJECT_ID}.po; do
+for po in translate/*/"plasma_applet_${PROJECT_ID}.po"; do
     [ -f "$po" ] || continue
     msgmerge --update --backup=none "$po" "$POT"
     echo "Updated $po"

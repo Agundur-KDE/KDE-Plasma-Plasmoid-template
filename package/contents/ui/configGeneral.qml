@@ -16,6 +16,7 @@ KCM.SimpleKCM {
     Kirigami.FormLayout {
         QQC2.TextField {
             id: greetingField
+            objectName: "greetingField"
             Kirigami.FormData.label: i18nc("@label:textbox", "Greeting:")
         }
     }

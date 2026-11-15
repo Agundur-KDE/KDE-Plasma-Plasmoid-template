@@ -1,15 +1,11 @@
-# SOME DESCRIPTIVE TITLE.
-# Copyright (C) YEAR THE PACKAGE'S COPYRIGHT HOLDER
-# This file is distributed under the same license as the PACKAGE package.
-# FIRST AUTHOR <EMAIL@ADDRESS>, YEAR.
-#
+# Template example translations. SPDX-License-Identifier: GPL-2.0-only OR GPL-3.0-only OR LicenseRef-KDE-Accepted-GPL
 msgid ""
 msgstr ""
 "Project-Id-Version: plasma_applet_de.agundur.myplasmoid\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-08-07 13:06+0200\n"
-"PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
-"Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
+"POT-Creation-Date: 2026-11-15 11:15+0100\n"
+"PO-Revision-Date: 2026-11-15 12:00+0000\n"
+"Last-Translator: Agundur <info@agundur.de>\n"
 "Language-Team: German\n"
 "Language: de\n"
 "MIME-Version: 1.0\n"
@@ -17,24 +13,24 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=2; plural=(n != 1);\n"
 
-#: package/contents/ui/configGeneral.qml:19
+#: package/contents/ui/configGeneral.qml:20
 msgctxt "@label:textbox"
 msgid "Greeting:"
-msgstr ""
+msgstr "Begrüßung:"
 
-#: package/contents/ui/main.qml:30
+#: package/contents/ui/main.qml:27
 msgid "myplasmoid"
-msgstr ""
+msgstr "myplasmoid"
 
-#: package/contents/ui/main.qml:42
-msgid "FullRepresentation.qml — root.exampleCounter: %1"
-msgstr ""
+#: package/contents/ui/main.qml:43
+msgid "Counter: %1"
+msgstr "Zähler: %1"
 
-#: package/contents/ui/main.qml:60
+#: package/contents/ui/main.qml:61
 msgid "Increment"
-msgstr ""
+msgstr "Erhöhen"
 
 #: package/contents/config/config.qml:13
 msgctxt "@title"
 msgid "General"
-msgstr ""
+msgstr "Allgemein"

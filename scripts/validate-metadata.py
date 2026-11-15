@@ -4,6 +4,7 @@
 import json
 import re
 import sys
+from project_identity import ID_RE
 
 REQUIRED = [
     ("KPackageStructure",),
@@ -21,7 +22,6 @@ DEPRECATED = [
     "X-KDE-PluginInfo-Name",
 ]
 
-ID_RE = re.compile(r'^[a-z][a-z0-9]*(\.[a-z][a-z0-9]*){2,}$')
 URL_RE = re.compile(r'^https?://')
 
 

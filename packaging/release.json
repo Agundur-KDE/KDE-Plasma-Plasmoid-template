@@ -1,0 +1,9 @@
+{
+  "package": "myplasmoid",
+  "debian_dependencies": ["plasma-workspace (>= 4:6.0)", "qml6-module-qtquick", "qml6-module-qtquick-controls", "qml6-module-qtquick-layouts", "qml6-module-org-kde-kirigami", "qml6-module-org-kde-kcmutils"],
+  "obs": {
+    "project": "",
+    "repository": "openSUSE_Tumbleweed",
+    "architectures": ["x86_64"]
+  }
+}
