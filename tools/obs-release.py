@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Submit an exact release source to OBS and retrieve its signed noarch RPM."""
 import argparse
+from datetime import datetime
 import json
 from pathlib import Path
 import re
@@ -22,23 +23,52 @@ def run(*args, cwd=None):
     return subprocess.check_output([str(a) for a in args], cwd=cwd, text=True)
 
 
-def builds_ready(xml):
-    results = ET.fromstring(xml).findall("result")
-    seen = set()
-    for result in results:
-        arch = result.get("arch")
-        if arch not in ARCHES:
-            continue
-        if result.get("dirty", "false") != "false":
-            return False
+def active_results(xml):
+    required = {(REPOSITORY, arch) for arch in ARCHES}
+    results = {}
+    for result in ET.fromstring(xml).findall("result"):
+        target = (result.get("repository"), result.get("arch"))
         status = result.find(f"status[@package='{PACKAGE}']")
         code = status.get("code") if status is not None else "unknown"
+        if target in required or (status is not None and code not in {"disabled", "excluded"}):
+            results[target] = (result, code)
+    return results
+
+
+def builds_ready(xml):
+    results = active_results(xml)
+    if not {(REPOSITORY, arch) for arch in ARCHES}.issubset(results):
+        return False
+    ready = True
+    for (repository, arch), (result, code) in results.items():
+        if result.get("dirty", "false") != "false":
+            ready = False
+            continue
         if code in {"failed", "broken", "unresolvable", "disabled", "excluded"}:
-            raise RuntimeError(f"OBS {arch}: {code}")
+            raise RuntimeError(f"OBS {repository}/{arch}: {code}")
         if code != "succeeded" or result.get("state") != "published":
-            return False
-        seen.add(arch)
-    return seen == ARCHES
+            ready = False
+    return ready
+
+
+def validate_rpmlint(log, target):
+    summaries = re.findall(r"\b(\d+) errors?,\s+(\d+) warnings?,[^\n]*?\b(\d+) badness\b", log)
+    if not summaries:
+        raise ValueError(f"OBS {target}: RPMLint summary is missing")
+    if any(any(int(count) for count in summary) for summary in summaries):
+        findings = [line for line in log.splitlines() if re.search(r"\s[EW]:|\d+ errors?,\s+\d+ warnings?", line)]
+        raise ValueError(f"OBS {target}: RPMLint reported findings:\n" + "\n".join(findings))
+    print(f"OBS {target}: RPMLint 0 errors, 0 warnings, 0 badness", flush=True)
+
+
+def validate_changelog(changelog):
+    lines = changelog.splitlines()
+    if len(lines) < 2 or not re.fullmatch(r"-{20,}", lines[0]):
+        raise ValueError("Missing OBS changelog header")
+    timestamp, separator, author = lines[1].partition(" - ")
+    if not separator or not re.fullmatch(r"(?:[^<>]+ <[^<>\s@]+@[^<>\s@]+>|[^<>\s@]+@[^<>\s@]+)", author):
+        raise ValueError("OBS changelog author must include an email address")
+    datetime.strptime(timestamp, "%a %b %d %H:%M:%S UTC %Y")
 
 
 def validate_rpm_info(info, version, source_md5):
@@ -80,7 +110,17 @@ def main():
         if (checkout / "_service").exists():
             raise RuntimeError("Use a release-only OBS package without a moving source service")
         spec = run("git", "show", f"{args.tag}:packaging/widget.spec", cwd=ROOT)
+        if not re.search(rf"^Name:\s+{re.escape(PACKAGE)}\s*$", spec, re.M):
+            raise ValueError("RPM Name must match the configured package and OBS spec filename")
+        if not re.search(r"^BuildArch:\s+noarch\s*$", spec, re.M):
+            raise ValueError("This release tool requires a pure-QML noarch RPM")
+        other_specs = [path for path in checkout.glob("*.spec") if path.name != f"{PACKAGE}.spec"]
+        if other_specs:
+            raise ValueError(f"Unexpected OBS spec filenames: {other_specs}; migrate to {PACKAGE}.spec first")
         (checkout / f"{PACKAGE}.spec").write_text(re.sub(r"^Version:.*$", f"Version:        {version}", spec, flags=re.M))
+        changelog = run("git", "show", f"{args.tag}:packaging/widget.changes", cwd=ROOT)
+        validate_changelog(changelog)
+        (checkout / f"{PACKAGE}.changes").write_text(changelog)
         run("git", "archive", "--format=tar.gz", f"--prefix={PACKAGE}-{version}/",
             "--output", checkout / f"{PACKAGE}-{version}.tar.gz", commit, cwd=ROOT)
         print(run("osc", "addremove", cwd=checkout), flush=True)
@@ -93,14 +133,18 @@ def main():
         print(f"Waiting for OBS source {expected_md5} ({commit})", flush=True)
         deadline = time.monotonic() + args.timeout
         while time.monotonic() < deadline:
-            xml = run("osc", "api", f"/build/{PROJECT}/_result?package={PACKAGE}&repository={REPOSITORY}")
+            xml = run("osc", "api", f"/build/{PROJECT}/_result?package={PACKAGE}")
             print(xml, flush=True)
             if builds_ready(xml):
                 matching = True
-                for arch in sorted(ARCHES):
-                    info = ET.fromstring(run("osc", "api", f"/build/{PROJECT}/{REPOSITORY}/{arch}/{PACKAGE}/_buildinfo"))
+                targets = sorted(active_results(xml))
+                for repository, arch in targets:
+                    info = ET.fromstring(run("osc", "api", f"/build/{PROJECT}/{repository}/{arch}/{PACKAGE}/_buildinfo"))
                     matching &= info.findtext("srcmd5") == expected_md5
                 if matching:
+                    for repository, arch in targets:
+                        log = run("osc", "api", f"/build/{PROJECT}/{repository}/{arch}/{PACKAGE}/rpmlint.log")
+                        validate_rpmlint(log, f"{repository}/{arch}")
                     break
             time.sleep(20)
         else:

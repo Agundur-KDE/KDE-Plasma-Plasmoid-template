@@ -2,6 +2,7 @@
 """Initialize a template checkout with literal, non-shell replacements."""
 import html
 import json
+from datetime import datetime, timezone
 from pathlib import Path
 import re
 import subprocess
@@ -35,6 +36,8 @@ def main():
         raise ValueError('Invalid repository name')
     if not all((name, description, author, email)):
         raise ValueError('Name, description and author fields must not be empty')
+    if not re.fullmatch(r'[^<>]+', author) or not re.fullmatch(r'[^@<>\s]+@[^@<>\s]+', email):
+        raise ValueError('Author name and email must form a valid OBS changelog author')
     domain = f'de.agundur.{ident}'
     url = f'https://github.com/{organization}/{repository}'
     print(f'{OLD_DOMAIN} -> {domain}; repository: {url}')
@@ -62,6 +65,11 @@ def main():
     plugin.update(Id=domain, Name=name, Description=description,
                   Authors=[{'Name':author,'Email':email}], Website=url, BugReportUrl=url+'/issues')
     metadata_path.write_text(json.dumps(metadata,indent=4)+'\n')
+    timestamp = datetime.now(timezone.utc).strftime('%a %b %d %H:%M:%S UTC %Y')
+    (ROOT / 'packaging/widget.changes').write_text(
+        f'-------------------------------------------------------------------\n{timestamp} - {author} <{email}>\n\n'
+        f'- Initial RPM packaging for {ident}.\n'
+    )
     for po in (ROOT/'translate').glob(f'*/plasma_applet_{OLD_DOMAIN}.po'):
         po.rename(po.with_name(f'plasma_applet_{domain}.po'))
     print('Done. Set origin to your repository, then preview with plasmoidviewer -a package/.')

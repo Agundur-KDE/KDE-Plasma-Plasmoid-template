@@ -193,11 +193,16 @@ python3 tools/build-release.py --format plasmoid
 python3 tools/build-release.py
 ```
 
-Packages contain only metadata, QML/config/assets, compiled translations and
-license notices. The optional C++ example is not bundled as source code; this
-builder refuses a project with the compiled plugin enabled. Adapt the runtime
+Pure-QML packages contain metadata, QML/config/assets, compiled translations and
+license notices. Standalone archives carry their own catalogs and notices;
+system RPM/DEB packages install these in the standard system locations.
+The default RPM is `noarch` and the Debian package is `all`. The payload check
+rejects enabled native plugins and native ELF files. Adapt the runtime
 dependencies in `packaging/release.json` and `packaging/widget.spec` to your QML
-imports. See [release setup and OBS verification](docs/releases.md).
+imports. Maintain `packaging/widget.changes` when changing RPM packaging.
+The OBS release tool verifies all active build targets, source checksums,
+RPMLint (zero errors and warnings) and the RPM signature before publication.
+See [release setup, native packaging and OBS verification](docs/releases.md).
 
 A per-user widget in `~/.local/share/plasma/plasmoids/<plugin-id>` takes
 precedence over an RPM/DEB system installation. Remove the user copy before

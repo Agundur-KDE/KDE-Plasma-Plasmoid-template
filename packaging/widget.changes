@@ -1,0 +1,5 @@
+-------------------------------------------------------------------
+Sat Dec 26 10:00:00 UTC 2026 - Agundur <info@agundur.de>
+
+- Use architecture-independent RPM packaging with system translation catalogs,
+  license files and executable payload checks.

@@ -23,6 +23,25 @@ def single_line(value):
     return value
 
 
+def copy_licenses(source, destination):
+    for name in ("LICENSE", "NOTICE.md"):
+        shutil.copy2(source / name, destination / name)
+    shutil.copytree(source / "LICENSES", destination / "LICENSES")
+
+
+def link_identical_licenses(destination):
+    originals = {}
+    for path in (destination / "LICENSE", *sorted((destination / "LICENSES").rglob("*"))):
+        if not path.is_file():
+            continue
+        digest = hashlib.sha256(path.read_bytes()).digest()
+        if digest in originals:
+            path.unlink()
+            path.hardlink_to(originals[digest])
+        else:
+            originals[digest] = path
+
+
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--source',type=Path,default=ROOT)
@@ -41,8 +60,6 @@ def main():
         parser.error(f'tag {args.tag!r} does not match metadata version {version}')
     if not re.fullmatch(r'[a-z][a-z0-9]*(?:-[a-z0-9]+)*',name):
         parser.error('invalid RPM/Debian package name')
-    if re.search(r'^\s*add_subdirectory\(plugin\)',(source/'package/CMakeLists.txt').read_text(),re.M):
-        parser.error('This builder supports pure QML only; package the compiled plugin separately')
     for tool in ['msgfmt']+(['dpkg-deb'] if args.format!='plasmoid' else []):
         if not shutil.which(tool): parser.error(f'missing build tool: {tool}; use the CI Dockerfile')
     run('python3',ROOT/'scripts/validate-metadata.py',source/'package/metadata.json')
@@ -53,27 +70,41 @@ def main():
         payload.mkdir()
         shutil.copy2(source/'package/metadata.json',payload)
         shutil.copytree(source/'package/contents',payload/'contents')
-        for file in ['LICENSE','NOTICE.md']: shutil.copy2(source/file,payload)
-        shutil.copytree(source/'LICENSES',payload/'LICENSES')
+        catalogs = work / "locale"
+        local_catalogs = payload / "contents/locale"
+        if local_catalogs.is_dir():
+            shutil.move(local_catalogs, catalogs)
+        else:
+            catalogs.mkdir()
         for po in sorted((source/'translate').glob('*/*.po')):
-            catalog=payload/'contents/locale'/po.parent.name/'LC_MESSAGES'/f'plasma_applet_{plugin}.mo'
+            if po.name != f'plasma_applet_{plugin}.po':
+                parser.error(f'translation domain does not match plugin ID: {po}')
+            catalog=catalogs/po.parent.name/'LC_MESSAGES'/f'plasma_applet_{plugin}.mo'
             catalog.parent.mkdir(parents=True,exist_ok=True)
             run('msgfmt','--check','--check-format','-o',catalog,po)
+        run('python3', ROOT/'scripts/validate-widget-payload.py', source, payload, catalogs)
         artifacts=[]
         if args.format!='deb':
             archive=work/f'{name}-{version}.plasmoid'
+            standalone = work / "standalone"
+            shutil.copytree(payload, standalone)
+            shutil.copytree(catalogs, standalone / "contents/locale")
+            copy_licenses(source, standalone)
             with zipfile.ZipFile(archive,'w',zipfile.ZIP_DEFLATED) as z:
-                for path in sorted(payload.rglob('*')):
-                    if path.is_file(): z.write(path,path.relative_to(payload))
+                for path in sorted(standalone.rglob('*')):
+                    if path.is_file(): z.write(path,path.relative_to(standalone))
             artifacts.append(archive)
         if args.format!='plasmoid':
             debroot=work/'deb'
             share=debroot/'usr/share'
             shutil.copytree(payload,share/'plasma/plasmoids'/plugin)
-            shutil.copytree(payload/'contents/locale',share/'locale')
+            shutil.copytree(catalogs,share/'locale')
             docs=share/'doc'/name
             docs.mkdir(parents=True)
             shutil.copy2(source/'README.md',docs)
+            copy_licenses(source, docs)
+            link_identical_licenses(docs)
+            (docs / "copyright").hardlink_to(docs / "NOTICE.md")
             author=meta['Authors'][0]
             fields={'Package':name,'Version':version+'-1','Architecture':'all','Section':'kde','Priority':'optional',
                     'Maintainer':f"{author['Name']} <{author['Email']}>",'Homepage':meta['Website'],

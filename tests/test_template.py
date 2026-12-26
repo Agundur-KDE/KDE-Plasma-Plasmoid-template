@@ -36,6 +36,10 @@ class RenameTests(unittest.TestCase):
         self.assertTrue((self.root / 'translate/de/plasma_applet_de.agundur.my-sensor.po').exists())
         self.assertIn('URI de.agundur.my_sensor', (self.root/'package/plugin/CMakeLists.txt').read_text())
         self.assertIn(html.escape('Clock & Alerts | "north" \\ south'), (self.root/'README.md').read_text())
+        changelog = (self.root/'packaging/widget.changes').read_text()
+        self.assertIn('Example Author <dev@example.test>', changelog)
+        self.assertIn('Initial RPM packaging for my-sensor.', changelog)
+        self.assertIn('Name:           my-sensor', (self.root/'packaging/widget.spec').read_text())
 
     def test_invalid_id_does_not_change_files(self):
         before = (self.root/'package/metadata.json').read_bytes()
